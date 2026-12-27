@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -425,6 +426,10 @@ class FarmSession:
             / (preset_name or "default")
             / be
             / run_meta[0]
+            / (
+                time.strftime("%Y%m%dT%H%M%S")
+                + f"{time.time_ns() % 1_000_000_000:09d}"
+            )
         )
 
         ctx = JobContext(
@@ -571,6 +576,10 @@ class FarmSession:
             / preset
             / be
             / run_meta[0]
+            / (
+                time.strftime("%Y%m%dT%H%M%S")
+                + f"{time.time_ns() % 1_000_000_000:09d}"
+            )
         )
         source_dir = (
             self.root
