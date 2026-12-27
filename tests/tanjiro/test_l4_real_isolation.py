@@ -7,13 +7,32 @@ REPO_ROOT = pathlib.Path(sys_path)
 from csfarm.resolve import FarmSession
 
 
-def test_run_isolation(tmp_path):
-    """Two default-config runs produce distinct result_dirs.
+def test_plan_isolation():
+    """Two default-config plans produce distinct per-run result_dirs."""
+    cfg = REPO_ROOT / "configs" / "default.yaml"
+    session = FarmSession(REPO_ROOT, cfg)
 
-    FarmSession.run() called twice with the default config (no explicit
-    build_dir/result_dir) produces distinct per-run result directories. A
-    marker written in run 1 is not visible to run 2.
-    """
+    job1 = session.plan(
+        "database/sqlite@3.53",
+        preset_name="baseline",
+    )
+    assert job1.ok
+    assert (pathlib.Path(job1.per_run_result_dir) / "plan.json").exists()
+    (pathlib.Path(job1.per_run_result_dir) / "run1-marker.txt").write_text("run1", encoding="utf-8")
+
+    job2 = session.plan(
+        "database/sqlite@3.53",
+        preset_name="baseline",
+    )
+    assert job2.ok
+    assert (pathlib.Path(job2.per_run_result_dir) / "plan.json").exists()
+
+    assert job1.per_run_result_dir != job2.per_run_result_dir
+    assert not (pathlib.Path(job2.per_run_result_dir) / "run1-marker.txt").exists()
+
+
+def test_run_isolation():
+    """Two default-config runs produce distinct per-run result_dirs and build_dirs."""
     cfg = REPO_ROOT / "configs" / "default.yaml"
     session = FarmSession(REPO_ROOT, cfg)
 
@@ -25,8 +44,8 @@ def test_run_isolation(tmp_path):
     )
     assert job1.ok
     assert job1.status == "ok"
-    assert (pathlib.Path(job1.result_dir) / "run.json").exists()
-    (pathlib.Path(job1.result_dir) / "run1-marker.txt").write_text("run1", encoding="utf-8")
+    assert (pathlib.Path(job1.per_run_result_dir) / "run.json").exists()
+    (pathlib.Path(job1.per_run_result_dir) / "run1-marker.txt").write_text("run1", encoding="utf-8")
 
     job2 = session.run(
         "database/sqlite@3.53",
@@ -36,7 +55,8 @@ def test_run_isolation(tmp_path):
     )
     assert job2.ok
     assert job2.status == "ok"
-    assert (pathlib.Path(job2.result_dir) / "run.json").exists()
+    assert (pathlib.Path(job2.per_run_result_dir) / "run.json").exists()
 
-    assert job1.result_dir != job2.result_dir
-    assert not (pathlib.Path(job2.result_dir) / "run1-marker.txt").exists()
+    assert job1.per_run_result_dir != job2.per_run_result_dir
+    assert job1.build_dir != job2.build_dir
+    assert not (pathlib.Path(job2.per_run_result_dir) / "run1-marker.txt").exists()
