@@ -42,6 +42,25 @@ jobs:
           csfarm plan database/sqlite@3.53 --flags baseline >/dev/null
           csfarm validate-recipe --tier1
 
+  # Tanjiro isolation/concurrency/lifecycle suite (L0-L4) as its own check.
+  tanjiro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install -U pip
+          pip install -e '.[dev]'
+
+      - name: Tanjiro tests
+        run: pytest -q tests/tanjiro
+
   # Every PR builds and tests the tier-1 CI subset (real apps, clang × baseline).
   build-test:
     runs-on: ubuntu-latest
