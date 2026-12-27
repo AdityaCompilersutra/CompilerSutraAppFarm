@@ -80,3 +80,8 @@ prefix → `results/stack/.../run.json`. Existing `csfarm run` is unchanged.
 
 Incomplete closure → never PASS. Distinctions: dep build FAIL vs app link FAIL vs
 app test FAIL vs NOT_RUN / UNAVAILABLE.
+
+## Result layout
+
+Stable latest artifacts: `results/plan/.../cpu/host/plan.json` and `results/run/.../cpu/host/run.json`.
+Each run also writes an isolated copy under `results/.../cpu/host/runs/<run-id>/` and a workspace under `work/<run-id>/`.

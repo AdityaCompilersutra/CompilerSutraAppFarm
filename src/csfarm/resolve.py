@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -68,6 +69,9 @@ class ResolvedCompileJob:
     pipeline_results: list[dict[str, object]]
     csperf_command: list[str] | None
     result_dir: str
+    run_id: str = ""
+    per_run_result_dir: str = ""
+    build_dir: str = ""
     mode: str = "plan"
     ok: bool = True
     runner: str = "host"
@@ -123,6 +127,9 @@ class ResolvedCompileJob:
             "pipeline_results": self.pipeline_results,
             "csperf_command": self.csperf_command,
             "result_dir": self.result_dir,
+            "run_id": self.run_id,
+            "per_run_result_dir": self.per_run_result_dir,
+            "build_dir": self.build_dir,
         }
 
     def as_artifact_dict(self, root: Path, toolchain: Toolchain) -> dict[str, object]:
@@ -389,6 +396,7 @@ class FarmSession:
         tid = toolchain_id or self.defaults.toolchains.default
         toolchain = self.toolchains.get(tid)
         run_meta = resolve_runner_meta(runner=runner, isa=isa, emulated=emulated)
+        run_id = time.strftime("%Y%m%dT%H%M%S") + f"{time.time_ns() % 1_000_000_000:09d}"
         be = normalize_farm_backend(backend)
         app_bes = declared_app_backends(
             list(app.identity.backends), perf_backend=app.identity.perf_backend
@@ -426,14 +434,30 @@ class FarmSession:
             / be
             / run_meta[0]
         )
+        per_run_result_dir = str(Path(result_dir) / "runs" / run_id)
 
+        build_dir = str(
+            self.root
+            / self.defaults.farm.work_root
+            / run_id
+            / tid
+            / (preset_name or "default")
+            / be
+            / app.type
+            / app.name
+            / version
+        )
+        Path(build_dir).mkdir(parents=True, exist_ok=True)
+
+        per_run_out = Path(per_run_result_dir)
+        per_run_out.mkdir(parents=True, exist_ok=True)
         ctx = JobContext(
             app_id=app.id,
             version=version,
             toolchain_id=tid,
             compiler=compiler,
             csperf=csperf,
-            result_dir=result_dir,
+            result_dir=per_run_result_dir,
         )
         pipe = pipeline or default_plan_pipeline()
         pipe.run(ctx)
@@ -468,6 +492,9 @@ class FarmSession:
             pipeline_results=pipe_results,
             csperf_command=list(cmd) if isinstance(cmd, list) else None,
             result_dir=result_dir,
+            run_id=run_id,
+            per_run_result_dir=per_run_result_dir,
+            build_dir=build_dir,
             runner=run_meta[0],
             isa=run_meta[1],
             emulated=run_meta[2],
@@ -481,6 +508,9 @@ class FarmSession:
         out = Path(result_dir)
         out.mkdir(parents=True, exist_ok=True)
         write_json_with_history(out / "plan.json", job.as_artifact_dict(self.root, toolchain))
+        per_run_out = Path(per_run_result_dir)
+        per_run_out.mkdir(parents=True, exist_ok=True)
+        write_json_with_history(per_run_out / "plan.json", job.as_artifact_dict(self.root, toolchain))
         (out / "README.md").write_text(
             "\n".join(
                 [
@@ -538,6 +568,7 @@ class FarmSession:
         toolchain = self.toolchains.get(tid)
         preset = preset_name or "default"
         run_meta = resolve_runner_meta(runner=runner, isa=isa, emulated=emulated)
+        run_id = time.strftime("%Y%m%dT%H%M%S") + f"{time.time_ns() % 1_000_000_000:09d}"
         be = normalize_farm_backend(backend)
         app_bes = declared_app_backends(
             list(app.identity.backends), perf_backend=app.identity.perf_backend
@@ -572,6 +603,8 @@ class FarmSession:
             / be
             / run_meta[0]
         )
+        per_run_result_dir = str(Path(result_dir) / "runs" / run_id)
+
         source_dir = (
             self.root
             / self.defaults.farm.cache_root
@@ -585,6 +618,7 @@ class FarmSession:
         build_dir = build_dir or (
             self.root
             / self.defaults.farm.work_root
+            / run_id
             / tid
             / preset
             / be
@@ -594,8 +628,10 @@ class FarmSession:
         )
 
         result_dir.mkdir(parents=True, exist_ok=True)
+        per_run_out = Path(per_run_result_dir)
+        per_run_out.mkdir(parents=True, exist_ok=True)
         ready = probe_backend(be)
-        (result_dir / "readiness.json").write_text(
+        (per_run_out / "readiness.json").write_text(
             json.dumps(ready.as_dict(), indent=2) + "\n", encoding="utf-8"
         )
         source_meta = self._source_meta(recipe)
@@ -627,6 +663,9 @@ class FarmSession:
                 ],
                 csperf_command=None,
                 result_dir=str(result_dir),
+                run_id=run_id,
+                per_run_result_dir=per_run_result_dir,
+                build_dir=str(build_dir),
                 mode="run",
                 ok=False,
                 runner=run_meta[0],
@@ -641,6 +680,10 @@ class FarmSession:
             write_json_with_history(
                 result_dir / "run.json", job.as_artifact_dict(self.root, toolchain)
             )
+            per_run_out.mkdir(parents=True, exist_ok=True)
+            write_json_with_history(
+                per_run_out / "run.json", job.as_artifact_dict(self.root, toolchain)
+            )
             return job
 
         ctx = JobContext(
@@ -649,7 +692,7 @@ class FarmSession:
             toolchain_id=tid,
             compiler=compiler,
             csperf=csperf,
-            result_dir=str(result_dir),
+            result_dir=per_run_result_dir,
         )
         ctx.extras.update(
             {
@@ -704,6 +747,9 @@ class FarmSession:
             pipeline_results=pipe_results,
             csperf_command=list(cmd) if isinstance(cmd, list) else None,
             result_dir=str(result_dir),
+            run_id=run_id,
+            per_run_result_dir=per_run_result_dir,
+            build_dir=str(build_dir),
             mode="run",
             ok=ok,
             runner=run_meta[0],
@@ -718,6 +764,11 @@ class FarmSession:
         )
         write_json_with_history(
             result_dir / "run.json", job.as_artifact_dict(self.root, toolchain)
+        )
+        per_run_out = Path(per_run_result_dir)
+        per_run_out.mkdir(parents=True, exist_ok=True)
+        write_json_with_history(
+            per_run_out / "run.json", job.as_artifact_dict(self.root, toolchain)
         )
         return job
 
