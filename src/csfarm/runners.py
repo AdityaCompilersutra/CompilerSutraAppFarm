@@ -611,6 +611,65 @@ class BuildStage(Stage):
             return StageResult(self.name, StageStatus.FAILED, str(exc))
 
 
+def _nix_store_package(path: str) -> Path | None:
+    """Return ``/nix/store/<pkg>`` for a path inside the Nix store."""
+    parts = Path(path).parts
+    if len(parts) >= 4 and parts[1] == "nix" and parts[2] == "store":
+        package = Path("/nix/store") / parts[3]
+        if package.exists():
+            return package
+    return None
+
+
+def _nix_pcre2_lib_dirs(cc: str) -> list[str]:
+    """Return pcre2 lib dirs from the Nix compiler closure.
+
+    Queries ``nix-store -qR`` for the compiler package. Does not walk the
+    whole store, and does not mix unrelated pcre2 builds onto the loader path.
+    """
+    package = _nix_store_package(cc)
+    if package is None:
+        return []
+    nix_store = shutil.which("nix-store")
+    if not nix_store:
+        return []
+    try:
+        proc = subprocess.run(
+            [nix_store, "-qR", str(package)],
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if proc.returncode != 0:
+        return []
+    found: list[str] = []
+    for line in proc.stdout.splitlines():
+        lib = Path(line.strip()) / "lib" / "libpcre2-8.so.0"
+        if lib.is_file():
+            directory = str(lib.parent)
+            if directory not in found:
+                found.append(directory)
+    return found
+
+
+def _host_system_lib_dirs() -> list[str]:
+    """Host multiarch and default lib dirs, used when Nix pcre2 is absent."""
+    machine = platform.machine()
+    multiarch = f"/lib/{machine}-linux-gnu"
+    candidates = [
+        "/lib",
+        "/usr/lib",
+        multiarch,
+        f"/usr{multiarch}",
+    ]
+    return [d for d in candidates if Path(d).is_dir()]
+
+
 def _run_env(ctx: JobContext) -> dict[str, str]:
     env = _apply_stack_prefix_env(_with_tool_path(dict(ctx.compiler.env_map())), ctx)
     runtime = ctx.extras.get("stack_prefix_runtime_env")
@@ -631,27 +690,21 @@ def _run_env(ctx: JobContext) -> dict[str, str]:
     env["PATH"] = ":".join(path_bits)
 
     # Prepend shared-library directories to LD_LIBRARY_PATH so test binaries
-    # can resolve runtime dependencies (e.g. libpcre2-8.so from nix buildTools
-    # or host system libs). Mirrors how _with_tool_path extends PATH for tools.
+    # can resolve runtime dependencies (e.g. libpcre2-8.so from nix or host).
+    # Mirrors how _with_tool_path extends PATH for tools.
     lib_dirs: list[str] = []
     if build_src.is_dir():
         for so in sorted(build_src.rglob("*.so*")):
             d = str(so.parent)
             if d not in lib_dirs:
                 lib_dirs.append(d)
-    # System library directories so test binaries resolve shared libs at
-    # runtime (e.g. libpcre2-8.so via libselinux on Ubuntu). Issue #29.
-    machine = platform.machine()
-    multiarch = f"/lib/{machine}-linux-gnu"
-    system_lib_dirs = [
-        "/lib",
-        "/usr/lib",
-        multiarch,
-        f"/usr{multiarch}",
-    ]
-    for d in system_lib_dirs:
-        p = Path(d)
-        if p.is_dir() and d not in lib_dirs:
+    # Nix-linked findutils/tar need the Nix pcre2 lib. Host multiarch dirs
+    # mixed onto that loader path can abort the process, so use host dirs
+    # only when no Nix pcre2 lib is visible. Issue #29.
+    nix_pcre2_dirs = _nix_pcre2_lib_dirs(ctx.compiler.cc)
+    runtime_dirs = nix_pcre2_dirs if nix_pcre2_dirs else _host_system_lib_dirs()
+    for d in runtime_dirs:
+        if d not in lib_dirs:
             lib_dirs.append(d)
     for d in lib_dirs:
         _prepend_path_var(env, "LD_LIBRARY_PATH", d)
