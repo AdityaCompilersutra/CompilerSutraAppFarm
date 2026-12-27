@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import shutil
 import subprocess
 import time
@@ -638,27 +639,22 @@ def _run_env(ctx: JobContext) -> dict[str, str]:
             d = str(so.parent)
             if d not in lib_dirs:
                 lib_dirs.append(d)
-    # Nix store lib directories (buildTools packages like pcre2, openssl, zlib)
-    nix_store = Path("/nix/store")
-    if nix_store.is_dir():
-        for lib_dir in sorted(nix_store.rglob("lib")):
-            if lib_dir.is_dir() and any(lib_dir.glob("*.so*")):
-                lib_dirs.append(str(lib_dir.resolve()))
     # System library directories so test binaries resolve shared libs at
     # runtime (e.g. libpcre2-8.so via libselinux on Ubuntu). Issue #29.
+    machine = platform.machine()
+    multiarch = f"/lib/{machine}-linux-gnu"
     system_lib_dirs = [
         "/lib",
         "/usr/lib",
-        "/lib/x86_64-linux-gnu",
-        "/usr/lib/x86_64-linux-gnu",
+        multiarch,
+        f"/usr{multiarch}",
     ]
     for d in system_lib_dirs:
         p = Path(d)
         if p.is_dir() and d not in lib_dirs:
             lib_dirs.append(d)
     for d in lib_dirs:
-        existing = env.get("LD_LIBRARY_PATH", os.environ.get("LD_LIBRARY_PATH", ""))
-        env["LD_LIBRARY_PATH"] = f"{d}:{existing}"
+        _prepend_path_var(env, "LD_LIBRARY_PATH", d)
     return env
 
 

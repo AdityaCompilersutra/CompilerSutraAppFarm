@@ -64,7 +64,6 @@
             xz
             nasm
             openssl
-            pcre2
             zlib
           ];
           extraOutputsToInstall = [ "out" "dev" ];
