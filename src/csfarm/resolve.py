@@ -433,13 +433,15 @@ class FarmSession:
         )
         per_run_result_dir = str(Path(result_dir) / "runs" / run_id)
 
+        per_run_out = Path(per_run_result_dir)
+        per_run_out.mkdir(parents=True, exist_ok=True)
         ctx = JobContext(
             app_id=app.id,
             version=version,
             toolchain_id=tid,
             compiler=compiler,
             csperf=csperf,
-            result_dir=result_dir,
+            result_dir=per_run_result_dir,
         )
         pipe = pipeline or default_plan_pipeline()
         pipe.run(ctx)
@@ -610,8 +612,10 @@ class FarmSession:
         )
 
         result_dir.mkdir(parents=True, exist_ok=True)
+        per_run_out = Path(per_run_result_dir)
+        per_run_out.mkdir(parents=True, exist_ok=True)
         ready = probe_backend(be)
-        (result_dir / "readiness.json").write_text(
+        (per_run_out / "readiness.json").write_text(
             json.dumps(ready.as_dict(), indent=2) + "\n", encoding="utf-8"
         )
         source_meta = self._source_meta(recipe)
@@ -643,6 +647,9 @@ class FarmSession:
                 ],
                 csperf_command=None,
                 result_dir=str(result_dir),
+                run_id=run_id,
+                per_run_result_dir=per_run_result_dir,
+                build_dir=str(build_dir),
                 mode="run",
                 ok=False,
                 runner=run_meta[0],
@@ -657,6 +664,10 @@ class FarmSession:
             write_json_with_history(
                 result_dir / "run.json", job.as_artifact_dict(self.root, toolchain)
             )
+            per_run_out.mkdir(parents=True, exist_ok=True)
+            write_json_with_history(
+                per_run_out / "run.json", job.as_artifact_dict(self.root, toolchain)
+            )
             return job
 
         ctx = JobContext(
@@ -665,7 +676,7 @@ class FarmSession:
             toolchain_id=tid,
             compiler=compiler,
             csperf=csperf,
-            result_dir=str(result_dir),
+            result_dir=per_run_result_dir,
         )
         ctx.extras.update(
             {
