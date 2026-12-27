@@ -127,6 +127,9 @@ class ResolvedCompileJob:
             "pipeline_results": self.pipeline_results,
             "csperf_command": self.csperf_command,
             "result_dir": self.result_dir,
+            "run_id": self.run_id,
+            "per_run_result_dir": self.per_run_result_dir,
+            "build_dir": self.build_dir,
         }
 
     def as_artifact_dict(self, root: Path, toolchain: Toolchain) -> dict[str, object]:
@@ -433,6 +436,19 @@ class FarmSession:
         )
         per_run_result_dir = str(Path(result_dir) / "runs" / run_id)
 
+        build_dir = str(
+            self.root
+            / self.defaults.farm.work_root
+            / run_id
+            / tid
+            / (preset_name or "default")
+            / be
+            / app.type
+            / app.name
+            / version
+        )
+        Path(build_dir).mkdir(parents=True, exist_ok=True)
+
         per_run_out = Path(per_run_result_dir)
         per_run_out.mkdir(parents=True, exist_ok=True)
         ctx = JobContext(
@@ -478,7 +494,7 @@ class FarmSession:
             result_dir=result_dir,
             run_id=run_id,
             per_run_result_dir=per_run_result_dir,
-            build_dir="",
+            build_dir=build_dir,
             runner=run_meta[0],
             isa=run_meta[1],
             emulated=run_meta[2],

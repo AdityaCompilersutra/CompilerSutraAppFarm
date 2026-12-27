@@ -19,6 +19,7 @@ def test_plan_isolation():
     assert job1.ok
     assert (pathlib.Path(job1.per_run_result_dir) / "plan.json").exists()
     (pathlib.Path(job1.per_run_result_dir) / "run1-marker.txt").write_text("run1", encoding="utf-8")
+    (pathlib.Path(job1.build_dir) / "workspace-marker.txt").write_text("run1", encoding="utf-8")
 
     job2 = session.plan(
         "database/sqlite@3.53",
@@ -28,7 +29,13 @@ def test_plan_isolation():
     assert (pathlib.Path(job2.per_run_result_dir) / "plan.json").exists()
 
     assert job1.per_run_result_dir != job2.per_run_result_dir
+    assert job1.build_dir != job2.build_dir
     assert not (pathlib.Path(job2.per_run_result_dir) / "run1-marker.txt").exists()
+    assert not (pathlib.Path(job2.build_dir) / "workspace-marker.txt").exists()
+    assert (pathlib.Path(job1.per_run_result_dir) / "run1-marker.txt").exists()
+    assert (pathlib.Path(job1.build_dir) / "workspace-marker.txt").exists()
+    assert (pathlib.Path(job1.per_run_result_dir) / "run1-marker.txt").exists()
+    assert (pathlib.Path(job1.build_dir) / "workspace-marker.txt").exists()
 
 
 def test_run_isolation():
@@ -62,3 +69,5 @@ def test_run_isolation():
     assert job1.build_dir != job2.build_dir
     assert not (pathlib.Path(job2.per_run_result_dir) / "run1-marker.txt").exists()
     assert not (pathlib.Path(job2.build_dir) / "workspace-marker.txt").exists()
+    assert (pathlib.Path(job1.per_run_result_dir) / "run1-marker.txt").exists()
+    assert (pathlib.Path(job1.build_dir) / "workspace-marker.txt").exists()
