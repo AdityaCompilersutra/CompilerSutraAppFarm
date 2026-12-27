@@ -14,7 +14,7 @@
   },
   "build": {
     "system": "custom",
-    "commands": [["make", "-j4", "linux"]]
+    "commands": [["sh", "-c", "make -j4 $( [ \"$(uname -s)\" = Darwin ] && echo macosx || echo linux )"]]
   },
   "test": {
     "command": [
