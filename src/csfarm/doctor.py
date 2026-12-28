@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from csfarm.runner_meta import detect_host_isa
-from csfarm.tool_path import fallback_bin_dirs, python_bin_dirs
+from csfarm.tool_path import find_tool, meson_tool_path
 
 
 @dataclass(frozen=True)
@@ -33,17 +33,7 @@ def _which(cmd: str) -> Check:
 
 def _build_tool(cmd: str, root: Path) -> Check:
     """Optional build tool, searched where the build stage looks for it."""
-    path = shutil.which(cmd)
-    if not path:
-        dirs = [*python_bin_dirs(), str(root / "tools" / "bin"), *fallback_bin_dirs()]
-        path = next(
-            (
-                str(Path(d) / cmd)
-                for d in dirs
-                if (Path(d) / cmd).is_file() and os.access(Path(d) / cmd, os.X_OK)
-            ),
-            None,
-        )
+    path = find_tool(cmd, meson_tool_path(os.environ.get("PATH", ""), root))
     if path:
         return Check(cmd, True, False, path)
     return Check(cmd, False, False, f"not on PATH (python3 -m pip install {cmd})")

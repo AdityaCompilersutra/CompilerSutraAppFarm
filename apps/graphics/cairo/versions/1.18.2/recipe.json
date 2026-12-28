@@ -13,7 +13,13 @@
   },
   "build": {
     "system": "meson",
-    "args": []
+    "args": [],
+    "platform_args": {
+      "darwin": [
+        "-Dxlib=disabled",
+        "-Dxcb=disabled"
+      ]
+    }
   },
   "test": {
     "command": [

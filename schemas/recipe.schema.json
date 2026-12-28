@@ -46,8 +46,14 @@
         },
         "platforms": {
           "type": "array",
-          "description": "Host OSes this build supports (e.g. linux, darwin). Empty or absent = any.",
-          "items": { "type": "string", "minLength": 1 }
+          "description": "Host OSes this build supports. Empty or absent = any.",
+          "items": { "enum": ["linux", "darwin", "windows", "freebsd", "openbsd", "netbsd"] }
+        },
+        "platform_args": {
+          "type": "object",
+          "description": "Extra build args appended only on the named host OS.",
+          "propertyNames": { "enum": ["linux", "darwin", "windows", "freebsd", "openbsd", "netbsd"] },
+          "additionalProperties": { "type": "array", "items": { "type": "string" } }
         }
       },
       "additionalProperties": false
