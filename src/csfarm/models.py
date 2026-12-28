@@ -211,6 +211,8 @@ class BuildSpec(BaseModel):
     env: dict[str, str] = Field(default_factory=dict)
     workdir: str | None = None
     commands: list[list[str]] = Field(default_factory=list)
+    # Host OSes (platform.system(), lowercased) this build supports. Empty = any.
+    platforms: list[str] = Field(default_factory=list)
 
 
 class BuildOverride(BaseModel):

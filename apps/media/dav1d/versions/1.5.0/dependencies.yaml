@@ -87,6 +87,6 @@ os:
           build: "sudo apt-get update && sudo apt-get install -y build-essential git cmake meson pkg-config"
           runtime: true
   macos:
-    notes: Secondary; prefer Linux farm hosts.
+    notes: Requires meson and ninja (installed with csfarm, or brew install meson ninja pkg-config).
   windows:
     notes: Use WSL2.

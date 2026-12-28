@@ -9,12 +9,21 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `build.platforms` in recipes to limit a build to certain host OSes
+- `meson` and `ninja` installed with csfarm for meson recipes
+
 - `--cc` / `--cxx` and `CSFARM_CC` / `CSFARM_CXX` for zero-edit local compilers
 - `run.json` schema_version 2 provenance (timestamp, host, farm git SHA, stages,
   measurement_type, source checksum); runner-isolated result paths; timestamped copies
 - `csfarm validate-recipe` (+ `--tier1`); `schemas/run.schema.json`
 - [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) supported/experimental/planned matrix
 - PR CI `build-test` job: tier-1 CI subset on every patch; nightly full toolchain×flags matrix
+
+### Fixed
+
+- Build tools installed in a Python venv are found even when the venv is not activated
+- cairo, harfbuzz, pixman, and dav1d tests accept macOS `.dylib` libraries
+- BusyBox is limited to Linux and its recipe uses portable `sed` and CPU-count commands
 
 ## [0.1.2] — 2026-11-06
 

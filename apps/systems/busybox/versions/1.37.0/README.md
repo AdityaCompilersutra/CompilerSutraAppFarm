@@ -4,3 +4,5 @@ Catalog-seeded compiler-farm app. Refine lifecycle/deps as needed.
 
 - Source: `https://github.com/mirror/busybox.git` @ `1_37_0`
 - Build: `make`
+- Platforms: `linux` only. Other hosts report an infrastructure failure.
+- Test: smoke (`./busybox echo ok`)

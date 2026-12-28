@@ -87,6 +87,6 @@ os:
           build: "sudo apt-get update && sudo apt-get install -y build-essential git cmake meson pkg-config"
           runtime: true
   macos:
-    notes: Secondary; prefer Linux farm hosts.
+    notes: Unsupported. BusyBox needs a Linux host and GNU toolchain; run it on a Linux agent.
   windows:
     notes: Use WSL2.

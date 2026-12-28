@@ -21,6 +21,7 @@ from csfarm.patterns import (
     StageStatus,
     build_csperf_argv,
 )
+from csfarm.tool_path import fallback_bin_dirs, find_tool, python_bin_dirs
 
 
 def _run(
@@ -118,14 +119,11 @@ def _with_tool_path(env: dict[str, str]) -> dict[str, str]:
     """Prefer project venv tools (meson, ninja) and local tools/ (nasm, libtirpc) on PATH."""
     out = dict(env)
     try:
-        import sys
-
         bits: list[str] = []
-        venv_bin = str(Path(sys.executable).resolve().parent)
         repo_root = Path(__file__).resolve().parents[2]
         repo_tools = repo_root / "tools"
         repo_tools_bin = repo_tools / "bin"
-        for candidate in (venv_bin, str(repo_tools_bin)):
+        for candidate in (*python_bin_dirs(), str(repo_tools_bin)):
             if candidate and Path(candidate).is_dir():
                 bits.append(candidate)
         host_path = os.environ.get("PATH", "")
@@ -141,6 +139,9 @@ def _with_tool_path(env: dict[str, str]) -> dict[str, str]:
         for b in reversed(bits):
             if b not in path.split(":"):
                 path = f"{b}:{path}"
+        for b in fallback_bin_dirs():
+            if b not in path.split(":"):
+                path = f"{path}:{b}" if path else b
         out["PATH"] = path
         if repo_tools.is_dir():
             pc = str(repo_tools / "lib" / "pkgconfig")
@@ -153,6 +154,40 @@ def _with_tool_path(env: dict[str, str]) -> dict[str, str]:
     except Exception:  # noqa: BLE001
         pass
     return out
+
+
+def _host_platform() -> str:
+    return platform.system().lower()
+
+
+def _unsupported_platform(recipe: Recipe, app_id: str) -> str | None:
+    """Return an error detail when ``recipe.build.platforms`` excludes this host."""
+    supported = [p.lower() for p in recipe.build.platforms]
+    host = _host_platform()
+    if not supported or host in supported:
+        return None
+    return (
+        f"{app_id} build unavailable on {host}: supported platforms are "
+        f"{', '.join(supported)}"
+    )
+
+
+def _missing_meson_tools(env: dict[str, str]) -> str | None:
+    """Return an error detail when meson or ninja cannot be found for a meson build."""
+    path = env.get("PATH", os.environ.get("PATH", ""))
+    missing: list[str] = []
+    if not find_tool("meson", path):
+        missing.append("meson")
+    ninja = env.get("NINJA") or os.environ.get("NINJA")
+    ninja_names = (ninja,) if ninja else ("ninja", "ninja-build", "samu")
+    if not any(find_tool(name, path) for name in ninja_names):
+        missing.append("ninja")
+    if not missing:
+        return None
+    return (
+        f"missing tool: {', '.join(missing)} not on PATH; "
+        "install with `python3 -m pip install meson ninja`"
+    )
 
 
 def _build_args(recipe: Recipe, ctx: JobContext) -> list[str]:
@@ -433,6 +468,9 @@ class BuildStage(Stage):
 
     def run(self, ctx: JobContext) -> StageResult:
         recipe: Recipe = ctx.extras["recipe"]  # type: ignore[assignment]
+        unsupported = _unsupported_platform(recipe, ctx.app_id)
+        if unsupported:
+            return StageResult(self.name, StageStatus.FAILED, unsupported)
         src = Path(str(ctx.extras["src_dir"]))
         build_root = Path(str(ctx.extras["build_dir"]))
         env = _apply_stack_prefix_env(_with_tool_path(dict(ctx.compiler.env_map())), ctx)
@@ -561,6 +599,9 @@ class BuildStage(Stage):
                 ctx.extras["run_env"] = env
 
             elif system == "meson":
+                missing = _missing_meson_tools(env)
+                if missing:
+                    return StageResult(self.name, StageStatus.FAILED, missing)
                 proc = _run(
                     ["meson", "setup", "build", "--buildtype=release"],
                     cwd=build_root,
@@ -569,7 +610,9 @@ class BuildStage(Stage):
                     log_path=log,
                 )
                 if proc.returncode != 0:
-                    return StageResult(self.name, StageStatus.FAILED, f"meson setup failed: {proc.stderr[-500:]}")
+                    # Meson reports setup errors on stdout.
+                    output = f"{proc.stderr.strip()}\n{proc.stdout.strip()}".strip()[-500:]
+                    return StageResult(self.name, StageStatus.FAILED, f"meson setup failed: {output}")
                 proc = _run(
                     ["meson", "compile", "-C", "build", "-j", _jobs()],
                     cwd=build_root,
@@ -578,7 +621,8 @@ class BuildStage(Stage):
                     log_path=log,
                 )
                 if proc.returncode != 0:
-                    return StageResult(self.name, StageStatus.FAILED, f"meson compile failed: {proc.stderr[-500:]}")
+                    output = (proc.stderr.strip() or proc.stdout.strip())[-500:]
+                    return StageResult(self.name, StageStatus.FAILED, f"meson compile failed: {output}")
 
             elif system == "custom":
                 override_cmds = ctx.extras.get("build_commands_override")

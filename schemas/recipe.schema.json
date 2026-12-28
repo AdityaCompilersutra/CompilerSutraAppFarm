@@ -43,6 +43,11 @@
         "commands": {
           "type": "array",
           "items": { "type": "array", "items": { "type": "string" } }
+        },
+        "platforms": {
+          "type": "array",
+          "description": "Host OSes this build supports (e.g. linux, darwin). Empty or absent = any.",
+          "items": { "type": "string", "minLength": 1 }
         }
       },
       "additionalProperties": false

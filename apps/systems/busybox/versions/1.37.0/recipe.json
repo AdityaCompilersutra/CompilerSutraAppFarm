@@ -18,8 +18,11 @@
       [
         "sh",
         "-c",
-        "set -e\nmake defconfig\n# Disable features that break with modern kernel headers / -Werror\nsed -i.bak \\\n  -e 's/^CONFIG_WERROR=y/# CONFIG_WERROR is not set/' \\\n  -e 's/^CONFIG_TC=y/# CONFIG_TC is not set/' \\\n  -e 's/^CONFIG_FEATURE_TC_INGRESS=y/# CONFIG_FEATURE_TC_INGRESS is not set/' \\\n  .config\nrm -f .config.bak\nprintf '%s\\n' 'CONFIG_WERROR=n' >> .config\nmake olddefconfig || make oldconfig </dev/null || true\ngrep -E 'CONFIG_WERROR|CONFIG_TC=' .config || true\nmake -j\"$(nproc)\" SKIP_STRIP=y\n"
+        "set -e\nmake defconfig\n# Disable features that break with modern kernel headers / -Werror\n# Write to a temp file: in-place sed differs between GNU and BSD sed.\nsed \\\n  -e 's/^CONFIG_WERROR=y/# CONFIG_WERROR is not set/' \\\n  -e 's/^CONFIG_TC=y/# CONFIG_TC is not set/' \\\n  -e 's/^CONFIG_FEATURE_TC_INGRESS=y/# CONFIG_FEATURE_TC_INGRESS is not set/' \\\n  .config > .config.tmp\nmv .config.tmp .config\nprintf '%s\\n' 'CONFIG_WERROR=n' >> .config\nmake olddefconfig || make oldconfig </dev/null || true\ngrep -E 'CONFIG_WERROR|CONFIG_TC=' .config || true\njobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)\nmake -j\"$jobs\" SKIP_STRIP=y\n"
       ]
+    ],
+    "platforms": [
+      "linux"
     ]
   },
   "test": {

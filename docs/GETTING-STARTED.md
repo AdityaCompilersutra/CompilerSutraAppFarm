@@ -31,6 +31,14 @@ Smoke one Tier-1 app:
 csfarm run database/sqlite@3.53 --flags baseline --skip-perf
 ```
 
+## macOS build tools
+
+Installing csfarm also installs `meson` and `ninja` for the meson recipes
+(cairo, harfbuzz, pixman, dav1d). `csfarm doctor` shows where they were found.
+Homebrew's `/opt/homebrew/bin` and `/usr/local/bin` are searched after `PATH`.
+
+BusyBox builds only on Linux. Run `systems/busybox` on a Linux host.
+
 ## Local LLVM / Clang (zero catalog edits)
 
 Point at your build without editing YAML:

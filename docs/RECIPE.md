@@ -39,6 +39,10 @@ Example: `apps/hpc/saxpy/`. Normative contracts: [`DESIGN-CPU-GPU-MATRIX.md`](DE
 
 `cmake` · `configure` · `make` · `meson` · `custom` (`commands` is a list of argv lists).
 
+`meson` builds need `meson` and `ninja`. Both are installed with csfarm, and the build stage looks for them in the interpreter's script dir, on `PATH`, in `tools/bin`, and in the `pip install --user` and Homebrew dirs.
+
+Set `build.platforms` (for example `["linux"]`) when an app only builds on certain host OSes. On any other host the build stage fails with an infrastructure error. Example: `apps/systems/busybox/versions/1.37.0/recipe.json`.
+
 Keep builds CI-friendly: no network after fetch, no `sudo`, no full `make check` unless that is the point.
 
 ## Test
