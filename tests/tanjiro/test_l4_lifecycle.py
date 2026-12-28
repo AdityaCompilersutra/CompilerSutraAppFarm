@@ -21,3 +21,4 @@ def test_workspace_lifecycle_failure_cleanup():
     except RuntimeError:
         pass
     assert d is not None
+    assert not d.exists(), f"workspace not cleaned after exception: {d}"
