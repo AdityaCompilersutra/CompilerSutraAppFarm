@@ -17,7 +17,16 @@
     "platform_args": {
       "darwin": [
         "-Dxlib=disabled",
-        "-Dxcb=disabled"
+        "-Dxcb=disabled",
+        "-Dtests=disabled",
+        "-Dglib=disabled",
+        "-Dspectre=disabled",
+        "-Dsymbol-lookup=disabled"
+      ]
+    },
+    "platform_targets": {
+      "darwin": [
+        "src/cairo"
       ]
     }
   },

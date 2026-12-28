@@ -10,7 +10,7 @@ This project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - `build.platforms` in recipes to limit a build to certain host OSes
-- `build.platform_args` in recipes for host-OS-specific build args
+- `build.platform_args` and `build.platform_targets` in recipes for host-OS-specific build args and meson targets
 - `meson` and `ninja` installed with csfarm for meson recipes
 
 - `--cc` / `--cxx` and `CSFARM_CC` / `CSFARM_CXX` for zero-edit local compilers
@@ -24,7 +24,7 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 - Build tools installed in a Python venv are found even when the venv is not activated
 - cairo, harfbuzz, pixman, and dav1d tests accept macOS `.dylib` libraries
-- cairo builds on macOS when Homebrew's libx11 is installed
+- cairo builds on macOS when Homebrew's libx11 or lzo is installed
 - meson setup and compile failures report the actual error
 - BusyBox is limited to Linux, skipped by batch runs on other hosts, and its recipe uses portable `sed` and CPU-count commands
 

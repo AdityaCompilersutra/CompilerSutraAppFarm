@@ -219,6 +219,8 @@ class BuildSpec(BaseModel):
     platforms: list[HostPlatform] = Field(default_factory=list)
     # Extra build args appended only on the named host OS.
     platform_args: dict[HostPlatform, list[str]] = Field(default_factory=dict)
+    # Meson targets to compile on the named host OS. Absent = all targets.
+    platform_targets: dict[HostPlatform, list[str]] = Field(default_factory=dict)
 
 
 class BuildOverride(BaseModel):

@@ -43,7 +43,9 @@ Example: `apps/hpc/saxpy/`. Normative contracts: [`DESIGN-CPU-GPU-MATRIX.md`](DE
 
 Set `build.platforms` (for example `["linux"]`) when an app only builds on certain host OSes. Allowed values are `linux`, `darwin`, `windows`, `freebsd`, `openbsd`, and `netbsd`. On any other host `csfarm run` reports `unavailable` (exit 2) without fetching, and `scripts/batch_run.py` records the app as skipped. Example: `apps/systems/busybox/versions/1.37.0/recipe.json`.
 
-Use `build.platform_args` to append build args only on one host OS. Example: `apps/graphics/cairo/versions/1.18.2/recipe.json` disables the X11 backends on `darwin`.
+Use `build.platform_args` to append build args only on one host OS. Example: `apps/graphics/cairo/versions/1.18.2/recipe.json` disables the X11 backends and other optional features on `darwin`.
+
+Use `build.platform_targets` to compile only some meson targets on one host OS. The cairo recipe builds only `src/cairo` on `darwin`.
 
 Keep builds CI-friendly: no network after fetch, no `sudo`, no full `make check` unless that is the point.
 

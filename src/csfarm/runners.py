@@ -12,7 +12,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from csfarm.models import Recipe
+from csfarm.models import HostPlatform, Recipe
 from csfarm.patterns import (
     JobContext,
     Pipeline,
@@ -176,9 +176,13 @@ def unsupported_platform(recipe: Recipe, app_id: str) -> str | None:
     )
 
 
-def _platform_args(recipe: Recipe) -> list[str]:
+def _for_host(per_platform: dict[HostPlatform, list[str]]) -> list[str]:
     host = _host_platform()
-    return [arg for name, args in recipe.build.platform_args.items() if name == host for arg in args]
+    return [item for name, items in per_platform.items() if name == host for item in items]
+
+
+def _platform_args(recipe: Recipe) -> list[str]:
+    return _for_host(recipe.build.platform_args)
 
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -667,7 +671,15 @@ class BuildStage(Stage):
                         self.name, StageStatus.FAILED, f"meson setup failed: {_meson_setup_error(proc)}"
                     )
                 proc = _run(
-                    ["meson", "compile", "-C", "build", "-j", _jobs()],
+                    [
+                        "meson",
+                        "compile",
+                        "-C",
+                        "build",
+                        "-j",
+                        _jobs(),
+                        *_for_host(recipe.build.platform_targets),
+                    ],
                     cwd=build_root,
                     env=env,
                     timeout=7200,

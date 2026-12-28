@@ -196,9 +196,10 @@ def test_cairo_disables_x11_on_darwin(
     monkeypatch.setattr(runners, "_host_platform", lambda: host)
     result = runners.BuildStage().run(_ctx(tmp_path, "graphics/cairo", _recipe(MESON_APPS[0])))
     assert result.status == StageStatus.OK
-    setup = log.read_text(encoding="utf-8").splitlines()[0]
-    assert ("-Dxlib=disabled" in setup) is disabled
-    assert ("-Dxcb=disabled" in setup) is disabled
+    setup, compile_cmd = log.read_text(encoding="utf-8").splitlines()
+    for feature in ("xlib", "xcb", "tests", "glib", "spectre", "symbol-lookup"):
+        assert (f"-D{feature}=disabled" in setup) is disabled
+    assert compile_cmd.endswith(" src/cairo") is disabled
 
 
 def test_meson_setup_error_ignores_earlier_probes() -> None:
@@ -229,7 +230,14 @@ def test_meson_compile_error_reports_failed_command() -> None:
     ]
 
 
-@pytest.mark.parametrize("field", [{"platforms": ["macos"]}, {"platform_args": {"macos": ["-Dx=1"]}}])
+@pytest.mark.parametrize(
+    "field",
+    [
+        {"platforms": ["macos"]},
+        {"platform_args": {"macos": ["-Dx=1"]}},
+        {"platform_targets": {"macos": ["x"]}},
+    ],
+)
 def test_unknown_platform_is_rejected(field: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         BuildSpec.model_validate({"system": "meson", **field})
