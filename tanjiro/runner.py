@@ -5,6 +5,15 @@ import subprocess
 import time
 
 
+def _decode(value):
+    """Normalize bytes/None from TimeoutExpired to str."""
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return value
+
+
 def run_cli(args, cwd=None, timeout=30):
     start = time.time()
     proc = None
@@ -25,27 +34,21 @@ def run_cli(args, cwd=None, timeout=30):
             status = "ok" if proc.returncode == 0 else "failed"
         except subprocess.TimeoutExpired as exc:
             # Capture partial output accumulated before timeout.
-            stdout = exc.stdout or ""
-            stderr = exc.stderr or ""
+            # TimeoutExpired.stdout/stderr are always bytes (even with
+            # text=True), so normalize to str.
+            stdout = _decode(exc.stdout)
+            stderr = _decode(exc.stderr)
             # Graceful termination: SIGTERM to the whole process group.
             with contextlib.suppress(ProcessLookupError, OSError):
                 os.killpg(proc.pid, signal.SIGTERM)
             try:
-                out, err = proc.communicate(timeout=2)
-                if out:
-                    stdout += out
-                if err:
-                    stderr += err
+                proc.communicate(timeout=2)
             except subprocess.TimeoutExpired:
                 # Force termination: SIGKILL to the process group.
                 with contextlib.suppress(ProcessLookupError, OSError):
                     os.killpg(proc.pid, signal.SIGKILL)
                 with contextlib.suppress(Exception):
-                    out, err = proc.communicate()
-                    if out:
-                        stdout += out
-                    if err:
-                        stderr += err
+                    proc.communicate()
             status = "timeout"
         except Exception:
             # Unexpected error — kill the tree and reap.
@@ -61,9 +64,10 @@ def run_cli(args, cwd=None, timeout=30):
     duration = time.time() - start
     return {
         "args": args,
-        "exit_code": None if proc is None else proc.returncode,
+        "exit_code": None if proc is None or status == "timeout" else proc.returncode,
         "stdout": "" if proc is None else stdout,
         "stderr": "" if proc is None else stderr,
         "duration_sec": round(duration, 3),
         "status": status,
     }
+

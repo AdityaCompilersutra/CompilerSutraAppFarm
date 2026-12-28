@@ -21,6 +21,24 @@ def test_timeout():
     r = run_cli([sys.executable, "-c", "import time; time.sleep(10)"], timeout=1)
     assert r["status"] == "timeout"
 
+def test_timeout_captures_partial_stdout():
+    """Timeout result must preserve partial stdout printed before the timeout."""
+    r = run_cli([sys.executable, "-u", "-c", "print('partial stdout', flush=True); import time; time.sleep(10)"], timeout=1)
+    assert r["status"] == "timeout"
+    assert "partial stdout" in r["stdout"]
+
+def test_timeout_captures_partial_stderr():
+    """Timeout result must preserve partial stderr printed before the timeout."""
+    r = run_cli([sys.executable, "-u", "-c", "import sys; print('partial stderr', file=sys.stderr, flush=True); import time; time.sleep(10)"], timeout=1)
+    assert r["status"] == "timeout"
+    assert "partial stderr" in r["stderr"]
+
+def test_timeout_exit_code_is_none():
+    """Timeout result must keep exit_code None (preserves main's classification)."""
+    r = run_cli([sys.executable, "-c", "import time; time.sleep(10)"], timeout=1)
+    assert r["status"] == "timeout"
+    assert r["exit_code"] is None
+
 def test_missing_output():
     r = run_cli([sys.executable, "-c", "print('nope')"])
     assert "expected" not in r["stdout"]
@@ -44,13 +62,13 @@ def test_timeout_kills_child_process(tmp_path):
     r = run_cli([sys.executable, "-c", parent_code], timeout=1)
     assert r["status"] == "timeout"
     time.sleep(0.5)
-    if marker.exists():
-        child_pid = int(marker.read_text().strip())
-        try:
-            os.kill(child_pid, 0)
-            raise AssertionError(f"child process {child_pid} survived timeout")
-        except ProcessLookupError:
-            pass  # Good — child was killed
+    assert marker.exists(), "child PID marker was never written"
+    child_pid = int(marker.read_text().strip())
+    try:
+        os.kill(child_pid, 0)
+        raise AssertionError(f"child process {child_pid} survived timeout")
+    except ProcessLookupError:
+        pass  # Good — child was killed
 
 def test_timeout_kills_grandchild_process(tmp_path):
     """When a command spawns a child that spawns a grandchild, all are killed on timeout."""
@@ -67,10 +85,10 @@ def test_timeout_kills_grandchild_process(tmp_path):
     r = run_cli([sys.executable, str(child_script)], timeout=1)
     assert r["status"] == "timeout"
     time.sleep(0.5)
-    if marker.exists():
-        gc_pid = int(marker.read_text().strip())
-        try:
-            os.kill(gc_pid, 0)
-            raise AssertionError(f"grandchild process {gc_pid} survived timeout")
-        except ProcessLookupError:
-            pass  # Good — grandchild was killed
+    assert marker.exists(), "grandchild PID marker was never written"
+    gc_pid = int(marker.read_text().strip())
+    try:
+        os.kill(gc_pid, 0)
+        raise AssertionError(f"grandchild process {gc_pid} survived timeout")
+    except ProcessLookupError:
+        pass  # Good — grandchild was killed
