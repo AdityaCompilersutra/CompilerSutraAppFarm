@@ -26,7 +26,7 @@ This project uses [Semantic Versioning](https://semver.org/).
 - cairo, harfbuzz, pixman, and dav1d tests accept macOS `.dylib` libraries
 - cairo builds on macOS when Homebrew's libx11 or lzo is installed
 - meson setup and compile failures report the actual error
-- BusyBox is limited to Linux, skipped by batch runs on other hosts, and its recipe uses portable `sed` and CPU-count commands
+- BusyBox is limited to Linux and skipped by batch runs on other hosts
 
 ## [0.1.2] — 2026-11-06
 

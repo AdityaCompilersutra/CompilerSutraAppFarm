@@ -138,25 +138,6 @@ def test_busybox_unavailable_off_linux(tmp_path: Path, monkeypatch: pytest.Monke
     assert runners.unsupported_platform(recipe, "systems/busybox") is None
 
 
-def test_busybox_script_without_nproc(tmp_path: Path) -> None:
-    script = _recipe("systems/busybox/versions/1.37.0").build.commands[0][2]
-    assert "sed -i" not in script
-    bin_dir = tmp_path / "bin"
-    _exe(bin_dir / "make", '#!/bin/sh\necho "$@" >> make.log\n')
-    _exe(bin_dir / "sysctl", "#!/bin/sh\necho 3\n")
-    for tool in ("sed", "mv", "grep"):
-        target = subprocess.run(["sh", "-c", f"command -v {tool}"], capture_output=True, text=True)
-        (bin_dir / tool).symlink_to(target.stdout.strip())
-    work = tmp_path / "work"
-    work.mkdir()
-    (work / ".config").write_text("CONFIG_WERROR=y\nCONFIG_TC=y\nCONFIG_FOO=y\n", encoding="utf-8")
-    subprocess.run(["/bin/sh", "-c", script], cwd=work, env={"PATH": str(bin_dir)}, check=True)
-    config = (work / ".config").read_text(encoding="utf-8")
-    assert "# CONFIG_TC is not set" in config
-    assert "CONFIG_FOO=y" in config
-    assert "-j3 SKIP_STRIP=y" in (work / "make.log").read_text(encoding="utf-8")
-
-
 @pytest.mark.parametrize("app", MESON_APPS)
 def test_meson_recipes_accept_dylib(app: str, tmp_path: Path) -> None:
     recipe = _recipe(app)
