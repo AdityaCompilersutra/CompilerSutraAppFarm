@@ -28,6 +28,8 @@ def compare_reports(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     unchanged_green: list[str] = []
     unchanged_red: list[str] = []
     for key in sorted(old_keys & new_keys):
+        if old_r[key].get("skipped") or new_r[key].get("skipped"):
+            continue
         was = bool(old_r[key].get("ok"))
         now = bool(new_r[key].get("ok"))
         if (not was) and now:
@@ -72,6 +74,9 @@ def dashboard_markdown(report: dict[str, Any]) -> str:
     for key in sorted(results, key=str.casefold):
         entry = results[key]
         mark = "✅" if entry.get("ok") else "❌"
+        if entry.get("skipped"):
+            lines.append(f"| {key} | ⏭️ | {entry.get('seconds', '')} | skipped |")
+            continue
         stage = ""
         for st in entry.get("pipeline") or []:
             if st.get("status") == "failed":
@@ -92,6 +97,9 @@ def junit_xml(report: dict[str, Any]) -> str:
         name = saxutils.escape(str(key))
         if entry.get("ok"):
             lines.append(f'  <testcase name="{name}" time="{entry.get("seconds", 0)}"/>')
+        elif entry.get("skipped"):
+            msg = saxutils.escape(str(entry.get("reason") or "skipped"))
+            lines.append(f'  <testcase name="{name}" time="{entry.get("seconds", 0)}"><skipped message="{msg}"/></testcase>')
         else:
             msg = saxutils.escape(str(entry.get("error") or "failed"))
             lines.append(f'  <testcase name="{name}" time="{entry.get("seconds", 0)}"><failure message="{msg}"/></testcase>')

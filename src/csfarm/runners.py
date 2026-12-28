@@ -6,12 +6,13 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import time
 from pathlib import Path
 
-from csfarm.models import Recipe
+from csfarm.models import HostPlatform, Recipe
 from csfarm.patterns import (
     JobContext,
     Pipeline,
@@ -20,6 +21,12 @@ from csfarm.patterns import (
     StageResult,
     StageStatus,
     build_csperf_argv,
+)
+from csfarm.tool_path import (
+    base_python_bin_dirs,
+    extend_path,
+    find_tool,
+    meson_tool_path,
 )
 
 
@@ -114,20 +121,13 @@ def _apply_stack_prefix_env(env: dict[str, str], ctx: JobContext) -> dict[str, s
     return _merge_env_overlay(env, raw)
 
 
-def _with_tool_path(env: dict[str, str]) -> dict[str, str]:
-    """Prefer project venv tools (meson, ninja) and local tools/ (nasm, libtirpc) on PATH."""
+def _with_tool_path(env: dict[str, str], *, meson: bool = False) -> dict[str, str]:
+    """Prefer local tools/ (nasm, libtirpc) on PATH, plus venv tools for meson builds."""
     out = dict(env)
     try:
-        import sys
-
-        bits: list[str] = []
-        venv_bin = str(Path(sys.executable).resolve().parent)
         repo_root = Path(__file__).resolve().parents[2]
         repo_tools = repo_root / "tools"
         repo_tools_bin = repo_tools / "bin"
-        for candidate in (venv_bin, str(repo_tools_bin)):
-            if candidate and Path(candidate).is_dir():
-                bits.append(candidate)
         host_path = os.environ.get("PATH", "")
         path = out.get("PATH", host_path)
         # Toolchain YAML may set PATH to a wrap dir only — keep host PATH so
@@ -138,10 +138,10 @@ def _with_tool_path(env: dict[str, str]) -> dict[str, str]:
                 if p and p not in path_parts:
                     path_parts.append(p)
             path = ":".join(path_parts)
-        for b in reversed(bits):
-            if b not in path.split(":"):
-                path = f"{b}:{path}"
-        out["PATH"] = path
+        if meson:
+            out["PATH"] = meson_tool_path(path, repo_root)
+        else:
+            out["PATH"] = extend_path(path, [*base_python_bin_dirs(), str(repo_tools_bin)], [])
         if repo_tools.is_dir():
             pc = str(repo_tools / "lib" / "pkgconfig")
             if (repo_tools / "lib" / "pkgconfig").is_dir():
@@ -155,11 +155,96 @@ def _with_tool_path(env: dict[str, str]) -> dict[str, str]:
     return out
 
 
+def _uses_meson(ctx: JobContext) -> bool:
+    recipe = ctx.extras.get("recipe")
+    return isinstance(recipe, Recipe) and recipe.build.system == "meson"
+
+
+def _host_platform() -> str:
+    return platform.system().lower()
+
+
+def unsupported_platform(recipe: Recipe, app_id: str) -> str | None:
+    """Return a detail when ``recipe.build.platforms`` excludes this host."""
+    supported = list(recipe.build.platforms)
+    host = _host_platform()
+    if not supported or host in supported:
+        return None
+    return (
+        f"{app_id} build unavailable on {host}: supported platforms are "
+        f"{', '.join(supported)}"
+    )
+
+
+def _for_host(per_platform: dict[HostPlatform, list[str]]) -> list[str]:
+    host = _host_platform()
+    return [item for name, items in per_platform.items() if name == host for item in items]
+
+
+def _platform_args(recipe: Recipe) -> list[str]:
+    return _for_host(recipe.build.platform_args)
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+_NINJA_PROGRESS = re.compile(r"^\[\d+/\d+\] ")
+
+
+def _meson_setup_error(proc: subprocess.CompletedProcess[str]) -> str:
+    """Return the meson setup error, without the probe output printed before it."""
+    text = _ANSI.sub("", f"{proc.stdout}\n{proc.stderr}")
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if "ERROR:" in line:
+            block: list[str] = []
+            for part in lines[i:]:
+                if part.startswith("A full log can be found"):
+                    break
+                if part.strip():
+                    block.append(part.strip())
+            return "\n".join(block)[:500]
+    return (proc.stderr.strip() or proc.stdout.strip())[-500:]
+
+
+def _meson_compile_error(proc: subprocess.CompletedProcess[str]) -> str:
+    """Return the first failed ninja command's diagnostics."""
+    text = _ANSI.sub("", f"{proc.stdout}\n{proc.stderr}")
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("FAILED:"):
+            body: list[str] = []
+            for part in lines[i + 2 :]:  # skip the command line itself
+                if _NINJA_PROGRESS.match(part) or part.startswith(("ninja: ", "FAILED:")):
+                    break
+                if part.strip():
+                    body.append(part)
+            errors = [p for p in body if "error" in p.lower()]
+            return "\n".join([line.strip(), *(errors or body)])[:500]
+    return (proc.stderr.strip() or proc.stdout.strip())[-500:]
+
+
+def _missing_meson_tools(env: dict[str, str]) -> str | None:
+    """Return an error detail when meson or ninja cannot be found for a meson build."""
+    path = env.get("PATH", os.environ.get("PATH", ""))
+    missing: list[str] = []
+    if not find_tool("meson", path):
+        missing.append("meson")
+    ninja = env.get("NINJA") or os.environ.get("NINJA")
+    ninja_names = (ninja,) if ninja else ("ninja", "ninja-build", "samu")
+    if not any(find_tool(name, path) for name in ninja_names):
+        missing.append("ninja")
+    if not missing:
+        return None
+    return (
+        f"missing tool: {', '.join(missing)} not on PATH; "
+        "install with `python3 -m pip install meson ninja`"
+    )
+
+
 def _build_args(recipe: Recipe, ctx: JobContext) -> list[str]:
     override = ctx.extras.get("build_args_override")
     if isinstance(override, list):
-        return [str(x) for x in override]
-    return list(recipe.build.args)
+        return [*(str(x) for x in override), *_platform_args(recipe)]
+    return [*recipe.build.args, *_platform_args(recipe)]
 
 
 def _ensure_configure(build_root: Path, env: dict[str, str], log: Path) -> str | None:
@@ -234,6 +319,9 @@ class FetchStage(Stage):
 
     def run(self, ctx: JobContext) -> StageResult:
         recipe: Recipe = ctx.extras["recipe"]  # type: ignore[assignment]
+        unsupported = unsupported_platform(recipe, ctx.app_id)
+        if unsupported:
+            return StageResult(self.name, StageStatus.FAILED, unsupported)
         source_dir = Path(str(ctx.extras["source_dir"]))
         source_dir.parent.mkdir(parents=True, exist_ok=True)
         url = recipe.source.url
@@ -433,9 +521,14 @@ class BuildStage(Stage):
 
     def run(self, ctx: JobContext) -> StageResult:
         recipe: Recipe = ctx.extras["recipe"]  # type: ignore[assignment]
+        unsupported = unsupported_platform(recipe, ctx.app_id)
+        if unsupported:
+            return StageResult(self.name, StageStatus.FAILED, unsupported)
         src = Path(str(ctx.extras["src_dir"]))
         build_root = Path(str(ctx.extras["build_dir"]))
-        env = _apply_stack_prefix_env(_with_tool_path(dict(ctx.compiler.env_map())), ctx)
+        env = _apply_stack_prefix_env(
+            _with_tool_path(dict(ctx.compiler.env_map()), meson=_uses_meson(ctx)), ctx
+        )
         build_args = _build_args(recipe, ctx)
         # Help tools find compilers
         env.setdefault("CMAKE_C_COMPILER", env["CC"])
@@ -561,24 +654,41 @@ class BuildStage(Stage):
                 ctx.extras["run_env"] = env
 
             elif system == "meson":
+                missing = _missing_meson_tools(env)
+                if missing:
+                    return StageResult(self.name, StageStatus.FAILED, missing)
+                # Stack overrides may carry configure-style args, so only recipe args apply.
+                meson_args = _expand([*recipe.build.args, *_platform_args(recipe)], env)
                 proc = _run(
-                    ["meson", "setup", "build", "--buildtype=release"],
+                    ["meson", "setup", "build", "--buildtype=release", *meson_args],
                     cwd=build_root,
                     env=env,
                     timeout=900,
                     log_path=log,
                 )
                 if proc.returncode != 0:
-                    return StageResult(self.name, StageStatus.FAILED, f"meson setup failed: {proc.stderr[-500:]}")
+                    return StageResult(
+                        self.name, StageStatus.FAILED, f"meson setup failed: {_meson_setup_error(proc)}"
+                    )
                 proc = _run(
-                    ["meson", "compile", "-C", "build", "-j", _jobs()],
+                    [
+                        "meson",
+                        "compile",
+                        "-C",
+                        "build",
+                        "-j",
+                        _jobs(),
+                        *_for_host(recipe.build.platform_targets),
+                    ],
                     cwd=build_root,
                     env=env,
                     timeout=7200,
                     log_path=log,
                 )
                 if proc.returncode != 0:
-                    return StageResult(self.name, StageStatus.FAILED, f"meson compile failed: {proc.stderr[-500:]}")
+                    return StageResult(
+                        self.name, StageStatus.FAILED, f"meson compile failed: {_meson_compile_error(proc)}"
+                    )
 
             elif system == "custom":
                 override_cmds = ctx.extras.get("build_commands_override")
@@ -671,7 +781,9 @@ def _host_system_lib_dirs() -> list[str]:
 
 
 def _run_env(ctx: JobContext) -> dict[str, str]:
-    env = _apply_stack_prefix_env(_with_tool_path(dict(ctx.compiler.env_map())), ctx)
+    env = _apply_stack_prefix_env(
+        _with_tool_path(dict(ctx.compiler.env_map()), meson=_uses_meson(ctx)), ctx
+    )
     runtime = ctx.extras.get("stack_prefix_runtime_env")
     if isinstance(runtime, dict):
         env = _merge_env_overlay(env, runtime)
@@ -726,7 +838,9 @@ class InstallStage(Stage):
         prefix.mkdir(parents=True, exist_ok=True)
         recipe: Recipe = ctx.extras["recipe"]  # type: ignore[assignment]
         build_root = Path(str(ctx.extras.get("build_src") or ctx.extras["build_dir"]))
-        env = _apply_stack_prefix_env(_with_tool_path(dict(ctx.compiler.env_map())), ctx)
+        env = _apply_stack_prefix_env(
+            _with_tool_path(dict(ctx.compiler.env_map()), meson=_uses_meson(ctx)), ctx
+        )
         log = Path(ctx.result_dir) / "logs" / "install.log"
         system = recipe.build.system
         try:

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, Field, model_validator
@@ -205,12 +205,22 @@ class ToolchainOverride(BaseModel):
     ldflags: list[str] = Field(default_factory=list)
 
 
+# Host OS names as returned by platform.system(), lowercased.
+HostPlatform = Literal["linux", "darwin", "windows", "freebsd", "openbsd", "netbsd"]
+
+
 class BuildSpec(BaseModel):
     system: str
     args: list[str] = Field(default_factory=list)
     env: dict[str, str] = Field(default_factory=dict)
     workdir: str | None = None
     commands: list[list[str]] = Field(default_factory=list)
+    # Host OSes this build supports. Empty = any.
+    platforms: list[HostPlatform] = Field(default_factory=list)
+    # Extra build args appended only on the named host OS.
+    platform_args: dict[HostPlatform, list[str]] = Field(default_factory=dict)
+    # Meson targets to compile on the named host OS. Absent = all targets.
+    platform_targets: dict[HostPlatform, list[str]] = Field(default_factory=dict)
 
 
 class BuildOverride(BaseModel):

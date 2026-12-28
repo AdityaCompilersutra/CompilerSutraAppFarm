@@ -19,7 +19,7 @@
     "command": [
       "sh",
       "-c",
-      "test -x build/tools/dav1d || test -f build/src/libdav1d.so || test -f build/src/libdav1d.a"
+      "test -x build/tools/dav1d || test -f build/src/libdav1d.so || test -f build/src/libdav1d.dylib || test -f build/src/libdav1d.a"
     ],
     "timeout_sec": 60
   },
@@ -32,7 +32,7 @@
       "workload": [
         "sh",
         "-c",
-        "test -x build/tools/dav1d || test -f build/src/libdav1d.so || test -f build/src/libdav1d.a"
+        "test -x build/tools/dav1d || test -f build/src/libdav1d.so || test -f build/src/libdav1d.dylib || test -f build/src/libdav1d.a"
       ]
     }
   }

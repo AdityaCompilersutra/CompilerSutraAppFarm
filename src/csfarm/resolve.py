@@ -48,7 +48,7 @@ from csfarm.run_artifact import (
     write_json_with_history,
 )
 from csfarm.runner_meta import resolve_runner_meta
-from csfarm.runners import default_run_pipeline
+from csfarm.runners import default_run_pipeline, unsupported_platform
 
 
 def flagset_to_options(fs: FlagSet) -> FlagOptions:
@@ -635,8 +635,16 @@ class FarmSession:
             json.dumps(ready.as_dict(), indent=2) + "\n", encoding="utf-8"
         )
         source_meta = self._source_meta(recipe)
-        if be != "cpu" and not ready.ok_for_run:
-            # UNAVAILABLE — never fall back to CPU execution under a GPU label.
+        backend_unavailable = be != "cpu" and not ready.ok_for_run
+        platform_unavailable = unsupported_platform(recipe, app.id)
+        if backend_unavailable or platform_unavailable:
+            # UNAVAILABLE — never fall back to CPU execution under a GPU label,
+            # and do not fetch an app that cannot build on this host OS.
+            unavailable_stage = (
+                {"name": "readiness", "status": "unavailable", "detail": json.dumps(ready.as_dict())}
+                if backend_unavailable
+                else {"name": "platform", "status": "unavailable", "detail": platform_unavailable}
+            )
             overlay_dicts = [
                 {
                     "kind": o.kind.value,
@@ -654,13 +662,7 @@ class FarmSession:
                 compiler=compiler,
                 csperf=csperf,
                 overlays=overlay_dicts,
-                pipeline_results=[
-                    {
-                        "name": "readiness",
-                        "status": "unavailable",
-                        "detail": json.dumps(ready.as_dict()),
-                    }
-                ],
+                pipeline_results=[unavailable_stage],
                 csperf_command=None,
                 result_dir=str(result_dir),
                 run_id=run_id,
@@ -670,7 +672,7 @@ class FarmSession:
                 ok=False,
                 runner=run_meta[0],
                 isa=run_meta[1],
-                emulated=ready.emulated_only or run_meta[2],
+                emulated=(backend_unavailable and ready.emulated_only) or run_meta[2],
                 backend=be,
                 requires=tuple(target_requires(raw_recipe, be)),
                 status="unavailable",

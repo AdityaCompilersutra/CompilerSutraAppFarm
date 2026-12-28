@@ -13,13 +13,28 @@
   },
   "build": {
     "system": "meson",
-    "args": []
+    "args": [],
+    "platform_args": {
+      "darwin": [
+        "-Dxlib=disabled",
+        "-Dxcb=disabled",
+        "-Dtests=disabled",
+        "-Dglib=disabled",
+        "-Dspectre=disabled",
+        "-Dsymbol-lookup=disabled"
+      ]
+    },
+    "platform_targets": {
+      "darwin": [
+        "src/cairo"
+      ]
+    }
   },
   "test": {
     "command": [
       "sh",
       "-c",
-      "test -d build && find build -type f \\( -name \"*.a\" -o -name \"*.so\" -o -name \"*.so.*\" \\) | head -1 | grep -q ."
+      "test -d build && find build -type f \\( -name \"*.a\" -o -name \"*.so\" -o -name \"*.so.*\" -o -name \"*.dylib\" \\) | head -1 | grep -q ."
     ],
     "timeout_sec": 60
   },
@@ -32,7 +47,7 @@
       "workload": [
         "sh",
         "-c",
-        "test -d build && find build -type f \\( -name \"*.a\" -o -name \"*.so\" -o -name \"*.so.*\" \\) | head -1 | grep -q ."
+        "test -d build && find build -type f \\( -name \"*.a\" -o -name \"*.so\" -o -name \"*.so.*\" -o -name \"*.dylib\" \\) | head -1 | grep -q ."
       ]
     }
   }

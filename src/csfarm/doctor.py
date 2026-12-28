@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from csfarm.runner_meta import detect_host_isa
+from csfarm.tool_path import find_tool, meson_tool_path
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,14 @@ def _which(cmd: str) -> Check:
     if path:
         return Check(cmd, True, required, path)
     return Check(cmd, False, required, "not on PATH")
+
+
+def _build_tool(cmd: str, root: Path) -> Check:
+    """Optional build tool, searched where the build stage looks for it."""
+    path = find_tool(cmd, meson_tool_path(os.environ.get("PATH", ""), root))
+    if path:
+        return Check(cmd, True, False, path)
+    return Check(cmd, False, False, f"not on PATH (python3 -m pip install {cmd})")
 
 
 _PROBE_SOURCE = "#include <stdlib.h>\nint main(void) { return 0; }\n"
@@ -70,7 +80,8 @@ def run_doctor(root: Path) -> list[Check]:
         _which("clang"),
         _which("gcc"),
         _which("autoreconf"),
-        _which("meson"),
+        _build_tool("meson", root),
+        _build_tool("ninja", root),
         _which("nasm"),
         _which("qemu-aarch64"),
         _which("csperf"),

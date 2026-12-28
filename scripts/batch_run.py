@@ -142,12 +142,17 @@ def main() -> int:
                 "isa": job.isa,
                 "emulated": job.emulated,
             }
+            skip = next((st for st in job.pipeline_results if st.get("name") == "platform"), None)
+            if job.status == "unavailable" and skip is not None:
+                entry.update(ok=None, skipped=True, reason=skip.get("detail", ""))
         except Exception as exc:  # noqa: BLE001
             ok = False
             entry = {"ok": False, "seconds": round(time.time() - t0, 1), "error": str(exc)}
 
         results[key] = entry
-        if ok:
+        if entry.get("skipped"):
+            print(f"  SKIP {entry['reason']}")
+        elif ok:
             print(f"  OK ({entry['seconds']}s)")
         else:
             detail = ""
@@ -173,6 +178,7 @@ def main() -> int:
                 {
                     "green": green,
                     "red": red,
+                    "skipped": sum(1 for v in results.values() if v.get("skipped")),
                     "total": len(results),
                     "toolchain": args.toolchain,
                     "flags": args.flags,
@@ -192,7 +198,8 @@ def main() -> int:
 
     green = sum(1 for v in results.values() if v.get("ok"))
     red = sum(1 for v in results.values() if v.get("ok") is False)
-    print(f"\nDone. green={green} red={red} report={report_path}")
+    skipped = sum(1 for v in results.values() if v.get("skipped"))
+    print(f"\nDone. green={green} red={red} skipped={skipped} report={report_path}")
     return 0 if red == 0 else 1
 
 
