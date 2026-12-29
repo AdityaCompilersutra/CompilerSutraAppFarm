@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -11,9 +12,10 @@ from rich.table import Table
 
 from csfarm import __version__
 from csfarm.adb_devices import AdbDiscoveryStatus, discover_adb_devices
+from csfarm.adb_exec import execute_on_device
 from csfarm.backends import BackendError
 from csfarm.doctor import doctor_ok, run_doctor
-from csfarm.patterns import OverlayKind
+from csfarm.patterns import OverlayKind, StageStatus
 from csfarm.reports import (
     compare_reports,
     dashboard_markdown,
@@ -548,6 +550,97 @@ def devices_cmd(
         if discovery.selected is not None and not as_json:
             console.print(f"Selected: {discovery.selected.serial_masked}")
 
+    if code != 0:
+        raise typer.Exit(code=code)
+
+
+@app.command("adb-run")
+def adb_run_cmd(
+    serial: str | None = typer.Option(
+        None,
+        "--serial",
+        help="Device serial (default: the single eligible device; error if ambiguous).",
+    ),
+    adb: str | None = typer.Option(
+        None, "--adb", help="Path to the adb binary (default: PATH)."
+    ),
+    binary: str | None = typer.Option(
+        None, "--binary", help="Local binary to push to the device and run."
+    ),
+    remote_path: str | None = typer.Option(
+        None,
+        "--remote-path",
+        help="Remote path for --binary (default: /data/local/tmp/<name>).",
+    ),
+    command: str | None = typer.Option(
+        None,
+        "--command",
+        help="Full remote command line (parsed with shlex); mutually exclusive with --binary.",
+    ),
+    args: str | None = typer.Option(
+        None, "--args", help="Extra arguments appended to --command (parsed with shlex)."
+    ),
+    timeout: int = typer.Option(
+        60, "--timeout", help="Execution deadline in seconds (exceeded -> TIMEOUT)."
+    ),
+    as_json: bool = typer.Option(
+        False, "--json", help="Machine-readable output (full serial)."
+    ),
+) -> None:
+    """Execute a command (or push+run a local binary) on a device with a deadline.
+
+    Exit codes: 0 OK; 1 FAILED (non-zero exit or transport failure after start);
+    2 UNAVAILABLE (device not online+authorized / missing adb / needs selection);
+    3 TIMEOUT (deadline exceeded).
+    """
+    if (binary is None) == (command is None):
+        console.print("[red]error[/red] provide exactly one of --binary or --command")
+        raise typer.Exit(code=2)
+    remote_command = shlex.split(command) if command is not None else None
+    extra_args = shlex.split(args) if args is not None else None
+    if remote_command is not None and not remote_command:
+        console.print("[red]error[/red] --command must not be empty")
+        raise typer.Exit(code=2)
+    result = execute_on_device(
+        adb=adb,
+        serial=serial,
+        local_binary=binary,
+        remote_path=remote_path,
+        remote_command=remote_command,
+        args=extra_args,
+        timeout=timeout,
+    )
+    code = {
+        "ok": 0,
+        "failed": 1,
+        "unavailable": 2,
+        "timeout": 3,
+    }[result.status.value]
+    if as_json:
+        console.print_json(json.dumps(result.as_dict(mask_serials=False)))
+    else:
+        if result.status is StageStatus.OK:
+            console.print(
+                f"[green]OK[/green] ({result.serial_masked or 'no-device'}): {result.detail}"
+            )
+        elif result.status is StageStatus.TIMEOUT:
+            console.print(
+                f"[yellow]TIMEOUT[/yellow] ({result.serial_masked}): {result.detail}"
+            )
+        elif result.status is StageStatus.UNAVAILABLE:
+            console.print(
+                f"[red]UNAVAILABLE[/red] ({result.serial_masked or 'no-device'}): {result.detail}"
+            )
+        else:
+            console.print(
+                f"[red]FAILED[/red] ({result.serial_masked}): {result.detail}"
+            )
+        if result.stdout.strip():
+            console.print("[bold]stdout[/bold]")
+            console.print(result.stdout)
+        if result.stderr.strip():
+            console.print("[bold]stderr[/bold]")
+            console.print(result.stderr)
     if code != 0:
         raise typer.Exit(code=code)
 
