@@ -24,7 +24,28 @@ def _truncate(text, max_output):
     return text[:max_output] + "\n... [truncated]", True
 
 
-def run_cli(args, cwd=None, timeout=30, *, max_output=10000, log_path=None):
+def run_cli(args, cwd=None, timeout=30, *, max_output=10000, log_path=None,
+            env=None, isolated=False):
+    """Run a command and capture its result.
+
+    Args:
+        args: Command and arguments as a list of strings.
+        cwd: Working directory for the command. Defaults to None (inherit caller's cwd).
+        timeout: Maximum seconds to wait before terminating. Defaults to 30.
+        max_output: Bound in-memory stdout/stderr per stream (chars). Defaults
+            to 10000. Complete output is still written to ``log_path`` if given.
+        log_path: If set, append complete stdout/stderr to this persistent log.
+        env: Optional environment. If None (default), the child inherits
+            os.environ. If a dict and isolated=False (default), env is overlaid
+            on top of os.environ: keys in env override matching parent keys,
+            while unrelated parent variables remain present (explicit overlay).
+            If a dict and isolated=True, env replaces os.environ entirely: the
+            child receives exactly the provided mapping and no unrelated parent
+            environment values leak through (true isolation).
+        isolated: When True and env is a mapping, the child environment is
+            exactly env with no inheritance from os.environ. Defaults to False,
+            in which case env overlays the parent environment.
+    """
     start = time.time()
     proc = None
     raw_stdout = ""
@@ -32,12 +53,22 @@ def run_cli(args, cwd=None, timeout=30, *, max_output=10000, log_path=None):
     status = "failed"
     error_msg = ""
     try:
+        if env is None:
+            resolved_env = None
+        elif isolated:
+            # True isolation: replace the environment, no parent inheritance.
+            resolved_env = dict(env)
+        else:
+            # Explicit overlay: start from the parent environment, then apply
+            # the supplied mapping on top.
+            resolved_env = {**os.environ, **env}
         proc = subprocess.Popen(
             args,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
             cwd=cwd,
+            env=resolved_env,
             start_new_session=True,
         )
         try:
