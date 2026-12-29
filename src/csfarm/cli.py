@@ -10,6 +10,7 @@ from rich.console import Console
 from rich.table import Table
 
 from csfarm import __version__
+from csfarm.adb_devices import AdbDiscoveryStatus, discover_adb_devices
 from csfarm.backends import BackendError
 from csfarm.doctor import doctor_ok, run_doctor
 from csfarm.patterns import OverlayKind
@@ -455,6 +456,100 @@ def doctor_cmd(
             raise typer.Exit(code=2)
     if not doctor_ok(checks):
         raise typer.Exit(code=1)
+
+
+@app.command("devices")
+def devices_cmd(
+    serial: str | None = typer.Option(
+        None, "--serial", help="Explicit device serial to select/validate."
+    ),
+    adb: str | None = typer.Option(
+        None, "--adb", help="Path to the adb binary (default: PATH)."
+    ),
+    timeout: int = typer.Option(
+        15, "--timeout", help="Bounded adb timeout in seconds."
+    ),
+    include_props: bool = typer.Option(
+        False,
+        "--include-props",
+        help="Opt-in read-only getprop enrichment (manufacturer/release/sdk/ABI).",
+    ),
+    as_json: bool = typer.Option(
+        False, "--json", help="Machine-readable output (full serials)."
+    ),
+) -> None:
+    """Discover and classify ADB devices via `adb devices -l` (read-only).
+
+    Exit codes: 0 = a device is ready/selected; 2 = unavailable (missing adb,
+    offline/unauthorized-only, no devices, timeout, command error, malformed);
+    3 = needs selection (multiple online devices, or an invalid/unusable --serial).
+    """
+    discovery = discover_adb_devices(
+        adb=adb,
+        timeout=timeout,
+        selected_serial=serial,
+        read_props=include_props,
+    )
+    code = {
+        AdbDiscoveryStatus.OK: 0,
+        AdbDiscoveryStatus.UNAVAILABLE: 2,
+        AdbDiscoveryStatus.NEEDS_SELECTION: 3,
+    }[discovery.status]
+
+    if as_json:
+        console.print_json(json.dumps(discovery.as_dict(mask_serials=False)))
+    else:
+        if discovery.status is AdbDiscoveryStatus.UNAVAILABLE:
+            console.print(
+                f"[red]UNAVAILABLE[/red] ({discovery.reason}): {discovery.detail}"
+            )
+        elif discovery.status is AdbDiscoveryStatus.NEEDS_SELECTION:
+            console.print(
+                f"[yellow]NEEDS SELECTION[/yellow] ({discovery.reason}): {discovery.detail}"
+            )
+        else:
+            console.print(
+                f"[green]READY[/green] ({discovery.reason}): {discovery.detail}"
+            )
+
+        if discovery.devices:
+            table = Table(title=f"ADB devices ({discovery.reason})")
+            table.add_column("Serial")
+            table.add_column("State")
+            table.add_column("Eligible")
+            table.add_column("Model")
+            table.add_column("Product")
+            table.add_column("USB")
+            table.add_column("Transport")
+            if include_props:
+                table.add_column("Manufacturer")
+                table.add_column("Release")
+                table.add_column("SDK")
+                table.add_column("ABI")
+            for d in discovery.devices:
+                row = [
+                    d.serial_masked,
+                    d.state.value,
+                    "yes" if d.eligible else "no",
+                    d.model or "",
+                    d.product or "",
+                    d.usb or "",
+                    d.transport_id or "",
+                ]
+                if include_props:
+                    row += [
+                        d.manufacturer or "",
+                        d.release or "",
+                        d.sdk or "",
+                        d.abi or "",
+                    ]
+                table.add_row(*row)
+            console.print(table)
+        if discovery.selected is not None and not as_json:
+            console.print(f"Selected: {discovery.selected.serial_masked}")
+
+    if code != 0:
+        raise typer.Exit(code=code)
 
 
 @app.command("compare")
