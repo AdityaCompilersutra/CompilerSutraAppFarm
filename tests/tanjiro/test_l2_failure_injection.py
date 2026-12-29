@@ -148,8 +148,63 @@ def test_truncation_metadata_on_timeout():
     assert r["stdout_truncated"] is True
     assert r["truncated"] is True
 
+
 def test_missing_exe_records_error_in_stderr():
     """Missing executable records the error in stderr instead of silently losing it."""
     r = run_cli(["/definitely/missing"])
     assert r["status"] == "failed"
     assert r["stderr"] != ""  # error message preserved
+
+
+def test_env_overlay_preserves_unrelated_parent_variables():
+    """Overlay mode (default) keeps unrelated parent variables."""
+    os.environ["TANJIRO_PARENT_ONLY"] = "keep_me"
+    try:
+        r = run_cli(
+            [
+                sys.executable,
+                "-c",
+                "import os; print(os.environ.get('TANJIRO_PARENT_ONLY', 'MISSING')); "
+                "print(os.environ.get('TANJIRO_OVERLAY_ONLY', 'MISSING'))",
+            ],
+            env={"TANJIRO_OVERLAY_ONLY": "val"},
+        )
+        assert r["status"] == "ok"
+        lines = r["stdout"].splitlines()
+        assert lines[0] == "keep_me"          # unrelated parent var survives
+        assert lines[1] == "val"              # overlay var added
+    finally:
+        del os.environ["TANJIRO_PARENT_ONLY"]
+
+
+def test_isolated_env_does_not_leak_parent_variables():
+    """Isolated env (isolated=True) replaces os.environ: no parent leakage."""
+    os.environ["TANJIRO_PARENT_ONLY"] = "secret_value"
+    try:
+        r = run_cli(
+            [
+                sys.executable,
+                "-c",
+                "import os; print(os.environ.get('TANJIRO_PARENT_ONLY', 'MISSING')); "
+                "print(os.environ.get('OTHER_VAR', 'MISSING'))",
+            ],
+            env={"OTHER_VAR": "val"},
+            isolated=True,
+        )
+        assert r["status"] == "ok"
+        lines = r["stdout"].splitlines()
+        assert lines[0] == "MISSING"          # parent-only var does NOT leak
+        assert lines[1] == "val"              # provided var is present
+    finally:
+        del os.environ["TANJIRO_PARENT_ONLY"]
+
+
+def test_isolated_env_has_no_parent_path():
+    """Isolated env does not inherit parent PATH; provided env is exact."""
+    r = run_cli(
+        [sys.executable, "-c", "import os; print(os.environ.get('PATH', 'MISSING'))"],
+        env={"SOME_VAR": "x"},
+        isolated=True,
+    )
+    assert r["status"] == "ok"
+    assert r["stdout"].strip() == "MISSING"
