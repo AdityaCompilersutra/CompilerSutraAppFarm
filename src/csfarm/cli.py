@@ -168,7 +168,7 @@ def plan_run(
         help="Override C++ compiler path (or set CSFARM_CXX).",
     ),
     runner: str | None = typer.Option(
-        None, "--runner", help="host|docker|qemu-user|hw (default: host)."
+        None, "--runner", help="host|docker|qemu-user|hw|adb (default: host)."
     ),
     isa: str | None = typer.Option(None, "--isa", help="ISA label (default: host machine)."),
     config: Path | None = typer.Option(None, "--config", "-c"),
@@ -219,7 +219,7 @@ def run_app(
         help="Override C++ compiler path (or set CSFARM_CXX).",
     ),
     runner: str | None = typer.Option(
-        None, "--runner", help="host|docker|qemu-user|hw (default: host)."
+        None, "--runner", help="host|docker|qemu-user|hw|adb (default: host)."
     ),
     isa: str | None = typer.Option(None, "--isa", help="ISA label (default: host machine)."),
     skip_test: bool = typer.Option(False, "--skip-test"),
