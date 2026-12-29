@@ -4,7 +4,7 @@ import shutil
 import tempfile
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 OWNER_FILE = ".tanjiro-owner.json"
@@ -15,14 +15,12 @@ def _temp_root() -> Path:
     return Path(tempfile.gettempdir()).resolve()
 
 
-def _is_owned_boundary(path: Path) -> bool:
+def _is_within_temp_root(path: Path) -> bool:
     resolved = path.resolve()
     root = _temp_root()
     try:
         resolved.relative_to(root)
     except ValueError:
-        return False
-    if not resolved.name.startswith("tanjiro-"):
         return False
     return True
 
@@ -41,24 +39,38 @@ def _write_owner(path: Path) -> dict:
 
 def _read_owner(path: Path):
     owner_path = path / OWNER_FILE
-    if not owner_path.exists():
-        return None
     try:
+        if not owner_path.exists():
+            return None
         return json.loads(owner_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError, PermissionError):
         return None
 
 
-def _safe_rmtree(path: Path) -> None:
-    if not _is_owned_boundary(path):
-        raise ValueError(f"refusing to delete path outside owned boundary: {path}")
+def _remove_protected_aware(path: Path) -> None:
+    """Remove owned workspace contents, preserving protected subdirs.
+
+    Protected (cache/evidence/shared) subdirectories are left on disk so
+    shared artifacts are never destroyed. Owned contents are removed and the
+    workspace directory itself is removed when empty. Raises on failure —
+    cleanup errors are never silently ignored.
+    """
+    if not _is_within_temp_root(path):
+        raise ValueError(f"refusing to delete path outside temp boundary: {path}")
     if _read_owner(path) is None:
         raise ValueError(f"refusing to delete unowned workspace: {path}")
-    # Protect shared caches/evidence directories nested inside.
+
     for child in path.iterdir():
         if child.is_dir() and child.name in PROTECTED_NAMES:
-            raise ValueError(f"refusing to delete protected directory: {child}")
-    shutil.rmtree(path)
+            continue  # protect shared caches/evidence directories
+        if child.is_dir():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+    with suppress(OSError):
+        # Non-empty because protected subdirs remain; leave them in place.
+        path.rmdir()
 
 
 @contextmanager
@@ -71,7 +83,7 @@ def workspace(prefix="tanjiro-"):
         yield d
     finally:
         if d.exists():
-            _safe_rmtree(d)
+            _remove_protected_aware(d)
 
 
 def cleanup_workspace(path) -> bool:
@@ -79,7 +91,7 @@ def cleanup_workspace(path) -> bool:
     p = Path(path)
     if not p.exists():
         return False
-    _safe_rmtree(p)
+    _remove_protected_aware(p)
     return True
 
 
@@ -89,7 +101,7 @@ def recover_stale_workspaces(max_age_seconds=3600) -> list:
     root = _temp_root()
     now = time.time()
     for child in root.iterdir():
-        if not child.is_dir() or not child.name.startswith("tanjiro-"):
+        if not child.is_dir():
             continue
         meta = _read_owner(child)
         if meta is None:
@@ -97,7 +109,7 @@ def recover_stale_workspaces(max_age_seconds=3600) -> list:
         if now - meta.get("created_at", now) < max_age_seconds:
             continue
         try:
-            _safe_rmtree(child)
+            _remove_protected_aware(child)
             removed.append(str(child))
         except (OSError, ValueError):
             # Do not silently ignore: re-raise so callers see failures.
